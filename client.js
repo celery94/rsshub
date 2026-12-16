@@ -20,6 +20,8 @@ window.__ModuleLoader__.load({
     const PUBLICATION_ENDPOINT = "plugin/rss-brief/publication";
     const POLL_RUNNING_MS = 3000;
     const POLL_IDLE_MS = 60000;
+    const LATEST_PAGE_SIZE = 100;
+    const LATEST_REFRESH_PAGE_SIZE = 200;
 
     const ZH = {
       "panel.title": "RSS 阅读",
@@ -299,6 +301,9 @@ window.__ModuleLoader__.load({
       "publication.uncertain": "启动结果尚未确认，请先查询任务状态。",
       "publication.lastKnown": "已保留最近一次任务状态；查询恢复后会继续更新。",
       "publication.invalid": "微信草稿任务响应无效，请重试查询。",
+      "task.signIn": "请重新登录后查询任务状态。",
+      "task.forbidden": "请使用应用所有者账号查询任务状态。",
+      "task.noDetails": "服务未返回错误详情，请刷新页面后重新查询任务状态。",
       "publication.missing": "查询未返回已有任务，请重试查询。",
       "publication.model": "任务模型",
       "publication.session": "任务会话 ID",
@@ -315,6 +320,7 @@ window.__ModuleLoader__.load({
       "dashboard.articles": "文章列表",
       "dashboard.results": "显示 {visible} / {total} 篇",
       "dashboard.navigate": "标签导航",
+      "navigation.toggle": "来源导航",
       "navigation.topics": "主题",
       "navigation.formats": "内容类型",
       "navigation.legacy": "历史标签",
@@ -617,6 +623,9 @@ window.__ModuleLoader__.load({
       "publication.uncertain": "The start result is unconfirmed. Query the task status first.",
       "publication.lastKnown": "The last known task status is retained and will update when queries recover.",
       "publication.invalid": "Invalid WeChat draft task response. Retry the query.",
+      "task.signIn": "Sign in again to check the task status.",
+      "task.forbidden": "Use the app owner's account to check the task status.",
+      "task.noDetails": "The service returned no error details. Refresh the page and check the task status again.",
       "publication.missing": "The query did not return the existing task. Retry the query.",
       "publication.model": "Task model",
       "publication.session": "Task session ID",
@@ -633,6 +642,7 @@ window.__ModuleLoader__.load({
       "dashboard.articles": "Articles",
       "dashboard.results": "Showing {visible} of {total}",
       "dashboard.navigate": "Tag navigation",
+      "navigation.toggle": "Source navigation",
       "navigation.topics": "Topics",
       "navigation.formats": "Content types",
       "navigation.legacy": "Historical tags",
@@ -684,9 +694,11 @@ window.__ModuleLoader__.load({
   --rsb-radius: 8px;
   --rsb-radius-lg: 12px;
   --rsb-shadow-pop: 0 12px 32px rgba(0, 0, 0, .22), 0 2px 6px rgba(0, 0, 0, .08);
+  --rsb-heading: "Source Han Serif SC", "Noto Serif CJK SC", "Songti SC", "STSong", Georgia, "SimSun", serif;
+  --rsb-index-bg: color-mix(in srgb, var(--rsb-sidebar) 45%, var(--rsb-canvas));
   --rsb-mono: ui-monospace, "Cascadia Code", Consolas, monospace;
   --rsb-ease: .14s ease;
-  container-type: inline-size;
+  container: rsb-panel / inline-size;
   position: relative;
   display: flex;
   height: 100%;
@@ -720,7 +732,7 @@ window.__ModuleLoader__.load({
 .rsb-rail { display: flex; flex-direction: column; flex: 0 0 208px; width: 208px; min-height: 0; padding: 12px 8px 8px; gap: 12px; }
 .rsb-brand { display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 0 6px; }
 .rsb-brandMark { display: flex; align-items: center; justify-content: center; flex: none; width: 28px; height: 28px; border-radius: var(--rsb-radius); background: var(--rsb-accent); color: var(--rsb-canvas); }
-.rsb-brandName { display: block; font-size: 15px; font-weight: 700; line-height: 1.3; }
+.rsb-brandName { display: block; font: 700 1.125rem/1.3 var(--rsb-heading); }
 .rsb-brandCaption { display: block; font-size: 12px; color: var(--rsb-muted); }
 .rsb-rail > .rsb-btn { width: 100%; height: 34px; justify-content: flex-start; padding-left: 12px; background: var(--rsb-fill); color: var(--rsb-fg); font-weight: 600; }
 .rsb-rail > .rsb-btn:hover:not(:disabled) { background: var(--rsb-hover); }
@@ -766,12 +778,15 @@ window.__ModuleLoader__.load({
 
 /* ===== Workspace chrome ===== */
 .rsb-workspace { display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; border-left: 1px solid var(--rsb-border); background: var(--rsb-canvas); overflow: hidden; }
-.rsb-listPane { display: flex; flex-direction: column; flex: 0 0 44%; min-width: 300px; min-height: 0; container: rsb-list / inline-size; }
+.rsb-listPane { display: flex; flex-direction: column; flex: 0 0 32%; min-width: 240px; min-height: 0; background: var(--rsb-index-bg); container: rsb-list / inline-size; }
 .rsb-readingPane { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; min-height: 0; border-left: 1px solid var(--rsb-border); }
 .rsb-readerPlaceholder { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 32px; color: var(--rsb-muted); }
-.rsb-readerPlaceholder > .rsb-icon { margin-bottom: 4px; opacity: .45; }
+.rsb-readerPlaceholder > .rsb-icon { width: 64px; height: 64px; padding: 15px; border-radius: 18px; background: var(--rsb-index-bg); color: var(--rsb-accent-text); }
+.rsb-readerPlaceholder .rsb-emptyTitle { margin: 0; font: 600 1.4rem/1.4 var(--rsb-heading); }
+.rsb-readerPlaceholder { text-align: center; }
 .rsb-readerPlaceholder .rsb-emptyHint { margin-bottom: 0; }
 .rsb-listPane .rsb-header { gap: 10px; min-height: 52px; padding: 8px 10px 8px 16px; border-bottom: 0; }
+.rsb-listPane :is(.rsb-header, .rsb-navRow) { background: var(--rsb-canvas); }
 .rsb-listPane .rsb-navRow { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 8px; padding: 0 16px 10px; }
 .rsb-listPane .rsb-search { width: 100%; }
 .rsb-listPane .rsb-navFilters { flex-wrap: wrap; width: 100%; margin-left: 0; gap: 8px; }
@@ -779,7 +794,7 @@ window.__ModuleLoader__.load({
 .rsb-listPane .rsb-navFilters > .rsb-switch { padding-inline: 4px; }
 .rsb-listPane .rsb-tagFilter { flex: 0 1 168px; min-width: 112px; }
 .rsb-listPane .rsb-tagFilter .rsb-select { width: 100%; }
-.rsb-listTitle { min-width: 0; margin: 0; overflow: hidden; font-size: 17px; font-weight: 700; line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; }
+.rsb-listTitle { min-width: 0; margin: 0; overflow: hidden; font-size: 1.25rem; font-weight: 700; line-height: 1.35; letter-spacing: -.025em; text-overflow: ellipsis; white-space: nowrap; }
 .rsb-listPane .rsb-titleRow { flex: 1; align-items: baseline; gap: 10px; }
 .rsb-listPane .rsb-header .rsb-actions { gap: 2px; }
 .rsb-bulkRead { color: var(--rsb-muted); }
@@ -947,7 +962,7 @@ select.rsb-select { cursor: pointer; }
 .rsb-root[data-compact="true"] .rsb-itemTitle { min-width: 0; }
 .rsb-root[data-compact="true"] .rsb-itemTitleButton { align-items: center; gap: 8px; height: 36px; padding: 0 12px; font-size: 13px; font-weight: 500; line-height: 1.4; white-space: nowrap; overflow: hidden; }
 .rsb-root[data-compact="true"] .rsb-item::after { display: none; }
-.rsb-root[data-compact="true"] .rsb-item[data-selected="true"] { background: var(--rsb-active); box-shadow: inset 2px 0 var(--rsb-accent); }
+.rsb-root[data-compact="true"] .rsb-item[data-selected="true"] { background: var(--rsb-accent-soft); box-shadow: inset 3px 0 var(--rsb-accent); }
 .rsb-root[data-compact="true"] .rsb-item[data-selected="true"] .rsb-itemTitleText { color: var(--rsb-fg); font-weight: 600; }
 .rsb-root[data-compact="true"] .rsb-itemTitleButton:hover:not(:disabled) { color: var(--rsb-fg); }
 .rsb-root[data-compact="true"] .rsb-itemTitleButton:focus-visible { outline-offset: -2px; border-radius: 0; }
@@ -965,7 +980,7 @@ select.rsb-select { cursor: pointer; }
 .rsb-inlineTime { flex: 0 0 56px; margin-left: auto; color: var(--rsb-muted); font-size: 12px; font-weight: 400; text-align: right; font-variant-numeric: tabular-nums; }
 
 /* ===== Reader ===== */
-.rsb-readerShell { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.rsb-readerShell { display: flex; flex-direction: column; flex: 1; min-height: 0; container: rsb-page / inline-size; }
 .rsb-readerHeader { position: relative; z-index: 5; flex: none; border-bottom: 1px solid var(--rsb-border); background: var(--rsb-canvas); }
 .rsb-readerHeaderInner { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 6px 14px; }
 .rsb-readerHeaderInner > .rsb-readerHeaderEnd { flex: 1; margin-left: auto; }
@@ -976,7 +991,7 @@ select.rsb-select { cursor: pointer; }
 .rsb-readerHeaderInner > :first-child { justify-self: start; }
 .rsb-readerHeaderEnd { display: flex; align-items: center; justify-content: flex-end; justify-self: end; gap: 8px; min-width: 0; }
 .rsb-readerHeaderEnd .rsb-btn { min-width: 0; }
-.rsb-readerNav { display: flex; align-items: center; justify-self: center; gap: 2px; }
+.rsb-readerNav { display: flex; align-items: center; gap: 2px; padding: 2px; border-radius: var(--rsb-radius); background: var(--rsb-index-bg); }
 .rsb-readerNav .rsb-btn { color: var(--rsb-muted); }
 .rsb-readerButton { display: inline-flex; align-items: center; flex: none; gap: 6px; padding: 5px 8px 5px 4px; border: 0; border-radius: var(--rsb-radius-sm); background: none; color: var(--rsb-muted); font: inherit; font-size: 13px; white-space: nowrap; text-decoration: none; cursor: pointer; transition: background-color var(--rsb-ease), color var(--rsb-ease); }
 .rsb-readerButton:hover { background: var(--rsb-hover); color: var(--rsb-fg); }
@@ -998,9 +1013,9 @@ select.rsb-select { cursor: pointer; }
 .rsb-shareControl .rsb-publicationStatus dd { color: var(--rsb-fg); font-family: var(--rsb-mono); font-size: 11.5px; }
 .rsb-shareControl:not(:hover):not(:focus-within) .rsb-publicationStatus:not(:has(.rsb-dialogError)) { display: none; }
 
-.rsb-readerScroll { flex: 1; min-height: 0; overflow-y: auto; padding: 44px clamp(24px, 3.5cqw, 64px) 100px; scroll-behavior: smooth; scrollbar-width: thin; }
-.rsb-reader { max-width: 760px; margin: 0 auto; }
-.rsb-readerTitle { margin: 0 0 10px; font-size: 30px; font-weight: 700; line-height: 1.3; letter-spacing: -.02em; text-wrap: balance; }
+.rsb-readerScroll { flex: 1; min-height: 0; overflow-y: auto; padding: clamp(22px, 6cqi, 60px) clamp(16px, 3cqi, 40px) 5rem; scroll-behavior: smooth; scrollbar-width: thin; }
+.rsb-reader { max-width: 52rem; margin-inline: auto; }
+.rsb-readerTitle { margin: 0 0 1rem; font: 700 clamp(1.55rem, 1.05rem + 2.5cqi, 2.65rem)/1.27 var(--rsb-heading); letter-spacing: -.025em; overflow-wrap: anywhere; text-wrap: balance; }
 .rsb-readerTags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 18px; }
 .rsb-readerTags > .rsb-tags { display: contents; }
 .rsb-readerMeta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; margin-bottom: 14px; color: var(--rsb-muted); font-size: 13px; }
@@ -1078,7 +1093,7 @@ select.rsb-select { cursor: pointer; }
 .rsb-dialog { display: flex; flex-direction: column; width: min(440px, 100%); max-height: 100%; border: 1px solid var(--rsb-border); border-radius: var(--rsb-radius-lg); background: var(--rsb-canvas); box-shadow: 0 24px 60px rgba(0, 0, 0, .3); overflow: hidden; }
 .rsb-dialogHead { display: flex; align-items: flex-start; gap: 12px; padding: 18px 20px 14px; border-bottom: 1px solid var(--rsb-border); }
 .rsb-dialogHeadText { flex: 1; min-width: 0; }
-.rsb-dialogTitle { margin: 0; font-size: 16px; font-weight: 650; line-height: 1.5; }
+.rsb-dialogTitle { margin: 0; font-size: 1.2rem; font-weight: 650; line-height: 1.4; letter-spacing: -.02em; }
 .rsb-dialogSubtitle { margin: 3px 0 0; color: var(--rsb-muted); font-size: 13px; }
 .rsb-dialogBody { display: flex; flex-direction: column; gap: 12px; padding: 16px 20px; overflow-y: auto; }
 .rsb-dialogFoot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--rsb-border); background: var(--rsb-surface); }
@@ -1107,7 +1122,7 @@ select.rsb-select { cursor: pointer; }
 .rsb-preferences { width: min(760px, 100%); height: min(680px, 100%); color: var(--rsb-fg); }
 .rsb-preferences .rsb-dialogHead { flex-shrink: 0; padding: 20px 24px 16px; }
 .rsb-preferencesLayout { display: grid; grid-template-columns: 172px minmax(0, 1fr); flex: 1; min-height: 0; }
-.rsb-preferencesNav { display: flex; flex-direction: column; gap: 2px; padding: 16px 10px; border-right: 1px solid var(--rsb-border); background: var(--rsb-surface); }
+.rsb-preferencesNav { display: flex; flex-direction: column; gap: 2px; padding: 16px 10px; border-right: 1px solid var(--rsb-border); background: var(--rsb-index-bg); }
 .rsb-preferencesTab { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border: 0; border-radius: var(--rsb-radius); background: transparent; color: var(--rsb-muted); font: inherit; font-size: 13px; text-align: left; cursor: pointer; transition: background-color var(--rsb-ease), color var(--rsb-ease); }
 .rsb-preferencesTab:hover { background: var(--rsb-hover); color: var(--rsb-fg); }
 .rsb-preferencesTab[aria-current] { background: var(--rsb-accent-soft); color: var(--rsb-fg); font-weight: 600; }
@@ -1179,8 +1194,6 @@ select.rsb-select { cursor: pointer; }
   .rsb-root[data-compact="true"] .rsb-feedName { max-width: 90px; }
   .rsb-readerHeaderInner { grid-template-columns: auto auto minmax(0, 1fr); gap: 8px; padding-inline: 14px; }
   .rsb-readerHeaderEnd .rsb-btn { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .rsb-readerScroll { padding: 28px 22px 80px; }
-  .rsb-readerTitle { font-size: 25px; }
   .rsb-readerKeys { display: none; }
   .rsb-prose { font-size: 16.5px; }
   .rsb-footer { padding-inline: 16px; }
@@ -1223,8 +1236,6 @@ select.rsb-select { cursor: pointer; }
   .rsb-root[data-compact="true"] .rsb-feedName { display: none; }
   .rsb-readerHeaderInner { display: flex; flex-wrap: wrap; }
   .rsb-readerHeaderEnd { flex-wrap: wrap; }
-  .rsb-readerScroll { padding: 20px 14px 50px; }
-  .rsb-readerTitle { font-size: 22px; }
   .rsb-footer { flex-wrap: wrap; gap: 4px; padding-inline: 12px; }
   .rsb-modelGrid { grid-template-columns: minmax(0, 1fr); }
   .rsb-subscriptionToolbar { flex-wrap: wrap; }
@@ -1240,12 +1251,12 @@ select.rsb-select { cursor: pointer; }
 .rsb-columnDivider:is(:hover, :focus-visible, :active)::after { background: var(--rsb-accent); }
 @container (min-width: 901px) {
   .rsb-rail { flex-basis: clamp(132px, var(--rsb-rail-width, 208px), 30cqw); width: clamp(132px, var(--rsb-rail-width, 208px), 30cqw); }
-  .rsb-listPane { flex-basis: clamp(240px, var(--rsb-list-width, 44%), calc(100% - 286px)); min-width: 0; }
+  .rsb-listPane { flex-basis: clamp(240px, var(--rsb-list-width, 32%), calc(100% - 286px)); min-width: 0; }
   .rsb-workspace, .rsb-readingPane { border-left: 0; }
 }
 @container (max-width: 900px) {
   .rsb-columnDivider { display: none; }
-  .rsb-root[data-reading="true"] > .rsb-rail { display: none; }
+  .rsb-root[data-reading="true"] .rsb-rail { display: none; }
   .rsb-root[data-reading="true"] .rsb-listPane { display: none; }
   .rsb-root[data-reading="false"] .rsb-readingPane { display: none; }
   .rsb-listPane { flex: 1 1 0; min-width: 0; }
@@ -1254,9 +1265,47 @@ select.rsb-select { cursor: pointer; }
 @container rsb-list (max-width: 760px) {
   .rsb-root[data-compact="true"] .rsb-item { grid-template-columns: minmax(0, 1fr); }
   .rsb-root[data-compact="true"] .rsb-item > .rsb-tags { display: none; }
-  .rsb-root[data-compact="true"] .rsb-feedName { display: none; }
-  .rsb-root[data-compact="true"] .rsb-itemTitleText { flex: 1 1 auto; max-width: none; }
+  .rsb-root[data-compact="true"] .rsb-itemTitleButton {
+    display: grid;
+    grid-template: "dot title title title title" auto "dot icon feed score time" auto / 6px 16px minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 4px 7px;
+    height: auto;
+    padding: 10px clamp(10px, 3cqi, 20px);
+    border-block-end: 1px solid var(--rsb-divider);
+  }
+  .rsb-root[data-compact="true"] .rsb-unreadDot { grid-area: dot; align-self: start; margin-top: 8px; }
+  .rsb-root[data-compact="true"] .rsb-itemTitleText {
+    grid-area: title;
+    max-width: none;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    font-size: .9375rem;
+    font-weight: 600;
+    line-height: 1.45;
+  }
+  .rsb-root[data-compact="true"] .rsb-itemTitleButton > .rsb-feedIcon { grid-area: icon; width: 16px; height: 16px; }
+  .rsb-itemTitleButton .rsb-feedIcon > :is(img, .rsb-feedInitial) { width: 15px; height: 15px; }
+  .rsb-root[data-compact="true"] .rsb-feedName { grid-area: feed; display: block; max-width: none; color: var(--rsb-muted); font-size: .75rem; font-weight: 400; }
+  .rsb-compactScore { grid-area: score; }
+  .rsb-compactScore[data-high="true"] { padding-inline: 5px; border-radius: 4px; background: color-mix(in srgb, var(--rsb-success) 12%, transparent); }
+  .rsb-inlineTime { grid-area: time; }
   .rsb-root[data-compact="true"] .rsb-inlineSummary { display: none; }
+}
+/* Mobile source navigation */
+.rsb-panelLayout { display: flex; flex: 1; min-width: 0; min-height: 0; }
+.rsb-mobileNavToggle { display: none; }
+@container rsb-panel (max-width: 560px) {
+  .rsb-panelLayout { flex-direction: column; }
+  .rsb-mobileNavToggle { display: flex; flex: none; align-items: center; gap: 8px; min-height: 40px; padding: 6px 14px; border: 0; border-bottom: 1px solid var(--rsb-border); background: var(--rsb-sidebar); color: var(--rsb-fg); font: inherit; text-align: start; cursor: pointer; }
+  .rsb-root .rsb-mobileNavToggle:focus-visible { outline-offset: -2px; }
+  .rsb-mobileNavToggle[aria-expanded="true"] .rsb-icon { transform: rotate(90deg); }
+  .rsb-panelLayout > .rsb-rail { flex: 0 1 auto; width: 100%; max-height: 50%; border-bottom: 1px solid var(--rsb-border); }
+  .rsb-mobileNavToggle[aria-expanded="false"] + .rsb-rail,
+  .rsb-root[data-reading="true"] .rsb-mobileNavToggle { display: none; }
+  .rsb-panelLayout > .rsb-workspace { border-left: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   .rsb-root * { transition: none !important; scroll-behavior: auto !important; }
@@ -1705,13 +1754,16 @@ select.rsb-select { cursor: pointer; }
     }
 
     /** Append a server page without duplicating article IDs across refreshes. */
-    function mergeLatestPages(previous, incoming) {
+    function mergeLatestPages(previous, incoming, retainedIds = null) {
       const items = new Map();
       const labels = new Map();
       for (const payload of [previous, incoming]) {
         for (const group of payload.report?.groups ?? []) {
           labels.set(group.id, group.label);
-          for (const article of group.items ?? []) items.set(article.id, { groupId: group.id, article });
+          for (const article of group.items ?? []) {
+            if (payload === previous && retainedIds && !retainedIds.has(article.id)) continue;
+            items.set(article.id, { groupId: group.id, article });
+          }
         }
       }
       const buckets = new Map();
@@ -2180,9 +2232,9 @@ select.rsb-select { cursor: pointer; }
     }
 
     /** Load the latest article list and its pagination state. */
-    async function loadState(signal, latest) {
+    async function loadState(signal, latest, limit = LATEST_PAGE_SIZE) {
       const url = new URL(LATEST_ENDPOINT, document.baseURI);
-      url.searchParams.set("limit", "100");
+      url.searchParams.set("limit", String(limit));
       url.searchParams.set("offset", String(latest.offset));
       if (latest.query !== "") url.searchParams.set("q", latest.query);
       if (latest.category !== null) url.searchParams.set("category", latest.category);
@@ -2199,6 +2251,17 @@ select.rsb-select { cursor: pointer; }
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       return response.json();
+    }
+
+    /** Rebuild the loaded range from one fresh snapshot so new rows cannot shift page boundaries. */
+    async function reloadLatestPages(signal, filters, count) {
+      let body = await loadState(signal, { ...filters, offset: 0, snapshot: null }, Math.min(count, LATEST_REFRESH_PAGE_SIZE));
+      for (let offset = LATEST_REFRESH_PAGE_SIZE; offset < count && body.ok !== false && body.pagination?.hasMore; offset += LATEST_REFRESH_PAGE_SIZE) {
+        const page = await loadState(signal, { ...filters, offset, snapshot: body.pagination.snapshot }, Math.min(count - offset, LATEST_REFRESH_PAGE_SIZE));
+        if (page.ok === false) return page;
+        body = mergeLatestPages(body, page);
+      }
+      return body;
     }
 
     /** Load one article body, optionally forcing extraction again. */
@@ -2232,7 +2295,8 @@ select.rsb-select { cursor: pointer; }
       });
       const body = await response.json().catch(() => null);
       if (!response.ok || body?.ok === false) {
-        const message = typeof body?.message === "string" ? body.message : `HTTP ${response.status}`;
+        const message = typeof body?.message === "string" && body.message.trim() ? body.message
+          : `HTTP ${response.status} · ${tr(response.status === 401 ? "task.signIn" : response.status === 403 ? "task.forbidden" : "task.noDetails")}`;
         throw new Error(typeof body?.code === "string" ? `${body.code}: ${message}` : message);
       }
       const task = body?.task;
@@ -3089,15 +3153,18 @@ select.rsb-select { cursor: pointer; }
       const compactMode = true;
       const [columnWidths, setColumnWidths] = React.useState(() => {
         try {
-          const saved = JSON.parse(window.localStorage.getItem("dsh-rss-brief:columns:v1"));
+          const current = window.localStorage.getItem("dsh-rss-brief:columns:v2");
+          const saved = JSON.parse(current ?? window.localStorage.getItem("dsh-rss-brief:columns:v1"));
+          // The old layout persisted 44 even when the divider had never been moved.
+          const list = current === null && saved?.list === 44 ? 32 : saved?.list;
           return {
             navigation: Number.isFinite(saved?.navigation) ? Math.max(132, Math.min(360, saved.navigation)) : 208,
-            list: Number.isFinite(saved?.list) ? Math.max(25, Math.min(70, saved.list)) : 44,
+            list: Number.isFinite(list) ? Math.max(25, Math.min(70, list)) : 32,
           };
-        } catch { return { navigation: 208, list: 44 }; }
+        } catch { return { navigation: 208, list: 32 }; }
       });
       React.useEffect(() => {
-        try { window.localStorage.setItem("dsh-rss-brief:columns:v1", JSON.stringify(columnWidths)); }
+        try { window.localStorage.setItem("dsh-rss-brief:columns:v2", JSON.stringify(columnWidths)); }
         catch { /* Width controls still work without browser storage. */ }
       }, [columnWidths]);
       const [latestOffset, setLatestOffset] = React.useState(0);
@@ -3114,6 +3181,7 @@ select.rsb-select { cursor: pointer; }
       const readMutation = React.useRef(null);
       const bulkController = React.useRef(null);
       const listController = React.useRef(null);
+      const wakeListPoll = React.useRef(null);
       const bulkContext = React.useRef(null);
       const refreshCurrent = React.useRef(null);
       const [reader, setReader] = React.useState(null);
@@ -3125,6 +3193,9 @@ select.rsb-select { cursor: pointer; }
       const [selectedTag, setSelectedTag] = React.useState(null);
       const [selectedFormat, setSelectedFormat] = React.useState(null);
       const [expandedCategories, setExpandedCategories] = React.useState({});
+      const [mobileNavOpen, setMobileNavOpen] = React.useState(false);
+      const mobileNavToggle = React.useRef(null);
+      const railRef = React.useRef(null);
       const latestSnapshot = React.useRef(null);
       const readerQueue = React.useRef(null);
       const readerRequest = React.useRef(0);
@@ -3145,7 +3216,7 @@ select.rsb-select { cursor: pointer; }
         if (element && !restoringList.current) element.scrollTop = listScroll.current;
       }, []);
       React.useLayoutEffect(() => {
-        if (reader !== null || !restoringList.current || !bodyRef.current) return;
+        if (!restoringList.current || !bodyRef.current || (reader !== null && bodyRef.current.clientHeight === 0)) return;
         restoreListPosition(bodyRef.current, listPosition.current);
         listScroll.current = bodyRef.current.scrollTop;
         restoringList.current = false;
@@ -3171,34 +3242,56 @@ select.rsb-select { cursor: pointer; }
         let active = true;
         let timer = null;
         let initial = true;
+        let pollRequested = false;
         const controller = new AbortController();
         listController.current = controller;
         const filterKey = JSON.stringify([serverQuery, serverCategory, serverUnread, highQualityOnly, selectedFeed, selectedTag, selectedFormat]);
+        const filters = {
+          query: serverQuery, category: serverCategory, feed: selectedFeed, tag: selectedTag, format: selectedFormat, unreadOnly: serverUnread, highQualityOnly,
+        };
         setPending(true);
         setFailure(null);
         const run = async () => {
+          timer = null;
+          pollRequested = false;
           if (!active || controller.signal.aborted) return;
-          if (readerOpen.current && !initial) {
+          if (!initial && readerOpen.current && bodyRef.current?.clientHeight === 0) {
             timer = setTimeout(run, POLL_IDLE_MS);
             return;
           }
           try {
             const versionAtStart = readRevision.current;
-            const body = await loadState(controller.signal, {
-              query: serverQuery, category: serverCategory, feed: selectedFeed, tag: selectedTag, format: selectedFormat, unreadOnly: serverUnread, highQualityOnly,
-              offset: latestOffset, snapshot: latestSnapshot.current,
-            });
+            const append = initial && latestOffset > 0;
+            const body = initial || latestOffset === 0
+              ? await loadState(controller.signal, { ...filters, offset: latestOffset, snapshot: latestSnapshot.current })
+              : await reloadLatestPages(controller.signal, filters, latestOffset + LATEST_PAGE_SIZE);
             if (!active || controller.signal.aborted) return;
+            if (!initial && readerOpen.current && bodyRef.current?.clientHeight === 0) {
+              timer = setTimeout(run, POLL_IDLE_MS);
+              return;
+            }
             if (readRevision.current !== versionAtStart) {
               timer = setTimeout(run, 250);
               return;
             }
             initial = false;
-            if (body.ok !== false) latestSnapshot.current = body.pagination?.snapshot ?? null;
+            if (body.ok !== false) {
+              latestSnapshot.current = body.pagination?.snapshot ?? null;
+              const element = bodyRef.current;
+              if (!append && !restoringList.current && element?.scrollTop > 0 && element.clientHeight !== 0) {
+                listPosition.current = captureListPosition(element);
+                restoringList.current = true;
+              }
+            }
             setData((previous) => {
               const incoming = patchReadIds({ ...body, filterKey }, new Set(), readOverrides.current);
-              if ((latestOffset > 0 || readerOpen.current) && previous?.view === "latest" && previous.filterKey === filterKey && body.ok !== false) {
-                return mergeLatestPages(previous, incoming);
+              if (previous?.view === "latest" && previous.filterKey === filterKey && body.ok !== false) {
+                if (append) return mergeLatestPages(previous, incoming);
+                if (readerQueue.current && serverUnread) {
+                  // Keep the queue's just-read rows visible while the server returns only unread rows.
+                  const readIds = new Set(readerQueue.current.filter((article) => article.read).map((article) => article.id));
+                  if (readIds.size) return mergeLatestPages(previous, incoming, readIds);
+                }
               }
               return incoming;
             });
@@ -3207,7 +3300,7 @@ select.rsb-select { cursor: pointer; }
               : null);
             setPending(false);
             if (body && body.running) setActionError(null);
-            timer = setTimeout(run, body && body.running ? POLL_RUNNING_MS : POLL_IDLE_MS);
+            timer = setTimeout(run, pollRequested ? 0 : body.running ? POLL_RUNNING_MS : POLL_IDLE_MS);
           } catch (error) {
             if (!active || controller.signal.aborted || (error && error.name === "AbortError")) return;
             initial = false;
@@ -3216,14 +3309,23 @@ select.rsb-select { cursor: pointer; }
               message: error instanceof Error ? error.message : String(error),
             });
             setPending(false);
-            timer = setTimeout(run, 15000);
+            timer = setTimeout(run, pollRequested ? 0 : 15000);
           }
+        };
+        wakeListPoll.current = () => {
+          if (timer === null) {
+            pollRequested = true;
+            return;
+          }
+          clearTimeout(timer);
+          timer = setTimeout(run, 0);
         };
         run();
         return () => {
           active = false;
           controller.abort();
           if (timer !== null) clearTimeout(timer);
+          wakeListPoll.current = null;
         };
       }, [reload, serverQuery, serverCategory, serverUnread, highQualityOnly, selectedFeed, selectedTag, selectedFormat, latestOffset]);
 
@@ -3249,6 +3351,7 @@ select.rsb-select { cursor: pointer; }
         readerOpen.current = false;
         restoringList.current = true;
         setReader(null);
+        wakeListPoll.current?.();
       }, []);
 
       const openArticle = (id, refresh = false) => {
@@ -3394,6 +3497,10 @@ select.rsb-select { cursor: pointer; }
       }, [reader !== null]);
 
       const resetLatestPage = () => {
+        if (mobileNavOpen) {
+          if (railRef.current?.contains(document.activeElement)) mobileNavToggle.current?.focus();
+          setMobileNavOpen(false);
+        }
         listPosition.current = null;
         listScroll.current = 0;
         restoringList.current = false;
@@ -3536,8 +3643,9 @@ select.rsb-select { cursor: pointer; }
         setActionBusy(kind);
         setActionError(null);
         try {
-          await postAction(path, body);
-          refreshView();
+          const result = await postAction(path, body);
+          if (result.running) setData((current) => current ? { ...current, running: result.running } : current);
+          wakeListPoll.current?.();
         } catch (error) {
           setActionError(error instanceof Error ? error.message : String(error));
         } finally {
@@ -3677,6 +3785,7 @@ select.rsb-select { cursor: pointer; }
               h(Icon, { name: "rss", size: 14 }),
               tr("action.sync"),
             ),
+            h("button", { type: "button", className: "rsb-btn rsb-btn--outline", onClick: () => setSubscriptionsOpen(true) }, tr("subscriptions.title")),
           ),
         );
       } else {
@@ -3802,7 +3911,7 @@ select.rsb-select { cursor: pointer; }
 
       const allArticlesActive = selectedTag === null && selectedFormat === null && selectedCategory === null && selectedFeed === null;
       const categoryIcons = { ai: "sparkles", engineering: "file", systems: "layers", product: "layout", business: "calendar", science: "search", culture: "book", other: "rss" };
-      const sidebar = h("aside", { className: "rsb-rail", "aria-label": tr("dashboard.navigate") },
+      const sidebar = h("aside", { id: "rsb-source-navigation", ref: railRef, className: "rsb-rail", "aria-label": tr("navigation.toggle") },
         h("div", { className: "rsb-brand" },
           h("span", { className: "rsb-brandMark" }, h(Icon, { name: "rss", size: 18 })),
           h("div", null,
@@ -3895,6 +4004,7 @@ select.rsb-select { cursor: pointer; }
         }, h(Icon, { name: "x", size: 13 })) : null,
       );
       const readingPane = h("section", { className: "rsb-readingPane", "aria-label": tr("reader.pane") },
+        reader !== null ? actionBanner : null,
         reader !== null ? h(ReaderView, {
           reader, articles: readerArticles, tr, onBack: handleReaderBack,
           onRetry: () => openArticle(reader.id, true), onNavigate: openArticle,
@@ -3907,7 +4017,7 @@ select.rsb-select { cursor: pointer; }
       );
       const content = h("div", { className: "rsb-body", ref: attachListBody, onScroll: (event) => { listScroll.current = event.currentTarget.scrollTop; } },
         h("div", { className: "rsb-report" },
-          banner, actionBanner,
+          banner, reader === null ? actionBanner : null,
           readNotice ? h("div", { className: "rsb-banner", role: "status" }, readNotice) : null,
           runningStrip,
           body,
@@ -3916,6 +4026,8 @@ select.rsb-select { cursor: pointer; }
               type: "button", className: "rsb-btn rsb-btn--outline", disabled: pending,
               onClick: () => {
                 if (pending || !data.pagination.hasMore) return;
+                listController.current?.abort();
+                latestSnapshot.current = data.pagination.snapshot;
                 bulkContext.current = null;
                 setPending(true);
                 setLatestOffset(data.pagination.nextOffset);
@@ -3928,6 +4040,12 @@ select.rsb-select { cursor: pointer; }
       return h("div", { className: "rsb-root", "data-dsh-plugin": "@local/dsh-rss-brief", "data-compact": "true", "data-reading": String(reader !== null),
         style: { "--rsb-rail-width": `${columnWidths.navigation}px`, "--rsb-list-width": `${columnWidths.list}%` },
       },
+        h("div", { className: "rsb-panelLayout" },
+        h("button", {
+          type: "button", className: "rsb-mobileNavToggle", ref: mobileNavToggle,
+          "aria-expanded": mobileNavOpen, "aria-controls": "rsb-source-navigation",
+          onClick: () => setMobileNavOpen((open) => !open),
+        }, h(Icon, { name: "chevron-right", size: 14 }), tr("navigation.toggle")),
         sidebar,
         h(ColumnDivider, { label: tr("layout.navigationWidth"), hint: tr("layout.resizeHint"), value: columnWidths.navigation,
           minimum: 132, maximum: 360, defaultValue: 208,
@@ -3968,10 +4086,11 @@ select.rsb-select { cursor: pointer; }
           ) : null,
           ),
           h(ColumnDivider, { label: tr("layout.readerWidth"), hint: tr("layout.resizeHint"), value: columnWidths.list,
-            minimum: 25, maximum: 70, defaultValue: 44, percent: true,
+            minimum: 25, maximum: 70, defaultValue: 32, percent: true,
             onChange: (list) => setColumnWidths((current) => ({ ...current, list })),
           }),
           readingPane,
+        ),
         ),
         settingsOpen ? h(ModelSettings, {
           tr, onClose: () => setSettingsOpen(false), onScheduleSaved: () => setReload((value) => value + 1),

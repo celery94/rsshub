@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-rss-brief",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "license": "UNLICENSED",
   "type": "module",
@@ -22,7 +22,7 @@
   ],
   "engines": {
     "node": "^22.22.2 || ^24.15.0 || >=26.0.0",
-    "dsh": ">=0.2.2-rc.1 <0.3.0"
+    "dsh": ">=0.2.2-rc.1 <0.4.0-0"
   },
   "dsh": {
     "bundle": { "patch": "./cordis.patch.yml" },

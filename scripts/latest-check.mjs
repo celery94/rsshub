@@ -115,7 +115,7 @@ async function request(path, method = "GET", body) {
     writeHead(status, headers) { this.status = status; this.headers = headers; },
     end(text) { this.text = text ?? ""; },
   };
-  const pending = routes.get(path.split("?")[0]).handler(incoming, outgoing);
+  const pending = routes.get(path.split("?")[0]).handler(incoming, outgoing, { principal: { kind: "owner" } });
   if (body !== undefined) incoming.emit("data", Buffer.from(JSON.stringify(body)));
   incoming.emit("end");
   await pending;

@@ -13,11 +13,11 @@ SPEC.loader.exec_module(MODULE)
 class AzureGenerateImageTests(unittest.TestCase):
     def test_flare_endpoint_auth_and_png_compression(self):
         endpoint = (
-            "https://example.test/openai/deployments/gpt-image-2.5-flare/"
+            "https://example.test/openai/deployments/gpt-image-2.6-flare/"
             "images/generations?api-version=preview"
         )
 
-        self.assertEqual(MODULE.DEFAULT_DEPLOYMENT, "gpt-image-2.5-flare")
+        self.assertEqual(MODULE.DEFAULT_DEPLOYMENT, "gpt-image-2.6-flare")
         self.assertEqual(
             MODULE._build_operation_url(endpoint, "ignored", "ignored", "edits"),
             endpoint.replace("/generations", "/edits"),
@@ -56,7 +56,7 @@ class AzureGenerateImageTests(unittest.TestCase):
         self.assertEqual(
             MODULE._build_operation_url(
                 "https://example.openai.azure.com",
-                "gpt-image-2.5-flare",
+                "gpt-image-2.6-flare",
                 "preview",
                 "generations",
             ),

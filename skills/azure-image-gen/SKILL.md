@@ -5,14 +5,14 @@ description: "Generate or edit images for new-image, inpainting, and reference-i
 
 # Image Generation and Editing
 
-Use this skill as a general image generation and editing option for new-image creation, inpainting, and reference-image workflows. The bundled script defaults to Azure `gpt-image-2.5-flare`, with optional post-processing for blog-friendly outputs.
+Use this skill as a general image generation and editing option for new-image creation, inpainting, and reference-image workflows. The bundled script defaults to Azure `gpt-image-2.6-flare`, with optional post-processing for blog-friendly outputs.
 
 ## When to Use This Skill
 
 - User needs to **generate** a new image from a text prompt
 - User needs to **edit** an existing image, including mask-based inpainting
 - User wants to create a new image from one or more **reference images**
-- User explicitly asks for **Azure OpenAI**, **gpt-image-2.5-flare**, or another Azure-hosted GPT Image deployment
+- User explicitly asks for **Azure OpenAI**, **gpt-image-2.6-flare**, or another Azure-hosted GPT Image deployment
 - User already has an Azure OpenAI endpoint / deployment and wants to use the bundled script directly
 
 **Current backend**: the bundled script is Azure-specific. If the user needs another provider, another tool should be used instead.
@@ -23,7 +23,7 @@ For a complete endpoint URL like the one shown in Azure Foundry, set these varia
 
 | Variable | Example |
 |----------|---------|
-| `AZURE_IMAGE_ENDPOINT` | `https://<resource>/openai/deployments/gpt-image-2.5-flare/images/generations?api-version=preview` |
+| `AZURE_IMAGE_ENDPOINT` | `https://<resource>/openai/deployments/gpt-image-2.6-flare/images/generations?api-version=preview` |
 | `AZURE_API_KEY` | Your Azure API key |
 
 The legacy `AZURE_OPENAI_ENDPOINT` plus `AZURE_OPENAI_API_KEY` configuration remains supported. It uses the resource root, constructs the Azure OpenAI v1 generation URL, and sends the `api-key` header. `AZURE_IMAGE_ENDPOINT` plus `AZURE_API_KEY` uses the complete endpoint and Bearer authentication shown by Azure Foundry.
@@ -96,7 +96,7 @@ python azure_generate_image.py <prompt> [options]
 | `--background` | none | Optional background mode: `auto`, `opaque`, `transparent` |
 | `--skip-post-process` | off | Keep the raw API output instead of resizing/compressing it |
 | `--n` | `1` | Number of images to request. The script currently saves the first image only |
-| `--deployment`, `-d` | `gpt-image-2.5-flare` | Azure deployment name |
+| `--deployment`, `-d` | `gpt-image-2.6-flare` | Azure deployment name |
 | `--api-version` | `preview` | Azure API version when constructing a deployment URL |
 | `--endpoint` | from env | Override the configured endpoint |
 | `--api-key` | from env | Override the configured API key; command-line overrides use the legacy `api-key` header |
@@ -134,13 +134,13 @@ By default, the script keeps the repository's existing post-processing flow:
 Use `--skip-post-process` when the user wants:
 
 - the raw API output format preserved (`png` or `jpeg`)
-- higher-resolution results from `gpt-image-2.5-flare`
+- higher-resolution results from `gpt-image-2.6-flare`
 - edit/reference-image outputs without automatic cover optimization
 
 ## Azure-Specific Notes
 
 - This skill stays on Azure's Images API rather than the OpenAI Responses API.
-- `gpt-image-2.5-flare` is the fast general-purpose default. Keep `--deployment` configurable because Azure deployment names are resource-specific.
+- `gpt-image-2.6-flare` is the fast general-purpose default. Keep `--deployment` configurable because Azure deployment names are resource-specific.
 - Repeating `--input-image` sends multiple image parts to Azure's edits endpoint for reference-image workflows.
 - If a mask is supplied with multiple input images, treat the **first** input image as the masked base image.
 

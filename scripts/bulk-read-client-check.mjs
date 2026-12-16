@@ -139,9 +139,12 @@ await check("server unread count enables bulk when all loaded rows are read; no 
   const complete = fixture(); complete.latest.unread = 0; complete.report.groups[0].items.forEach((item) => { item.read = true; });
   await ui.respond(2, complete); assert.equal(ui.bulk().props.disabled, true); ui.unmount();
 });
-await check("late polling GET for a loaded later page cannot overwrite successful read flags or merge old offsets", async () => {
+await check("late polling GET for a loaded range cannot overwrite a successful bulk read", async () => {
   const ui = harness(); await ui.respond(0, fixture()); await showAll(ui); ui.click("加载更多"); await ui.respond(2, fixture({ ids: [3, 2] }));
-  ui.tick(); assert.equal(new URL(ui.requests[3].url).searchParams.get("offset"), "2");
+  ui.tick();
+  const poll = new URL(ui.requests[3].url).searchParams;
+  assert.equal(poll.get("offset"), "0");
+  assert.equal(poll.has("snapshot"), false);
   ui.bulk().props.onClick(); ui.render(); await ui.respond(4, { ok: true, changed: 4, ids: [5, 4, 3, 2] });
   assert.equal(ui.requests[3].options.signal.aborted, true); assert.equal(new URL(ui.requests[5].url).searchParams.get("offset"), "0");
   await ui.respond(5, fixture({ ids: [5], total: 6, snapshot: 102 }));

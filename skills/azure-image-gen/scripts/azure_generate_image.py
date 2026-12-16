@@ -203,7 +203,7 @@ def resize_and_compress_image(output_path: str) -> str:
 # Azure OpenAI image helpers
 # ---------------------------------------------------------------------------
 
-DEFAULT_DEPLOYMENT = "gpt-image-2.5-flare"
+DEFAULT_DEPLOYMENT = "gpt-image-2.6-flare"
 DEFAULT_API_VERSION = "preview"
 DEFAULT_SIZE = "1024x1024"
 DEFAULT_QUALITY = "medium"

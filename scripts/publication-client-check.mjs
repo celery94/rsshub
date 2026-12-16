@@ -211,6 +211,20 @@ await check("lost POST response cannot create again until a GET confirms its res
   ui.unmount();
 });
 
+await check("empty HTTP failures explain recovery and never resubmit a draft", async () => {
+  for (const [status, key] of [[400, "task.noDetails"], [401, "task.signIn"], [403, "task.forbidden"]]) {
+    const ui = harness(5);
+    await ui.respond(0, null, status);
+    assert.ok(ui.text().includes(tr(key)));
+    assert.equal(ui.primary().props.disabled, true);
+    ui.queryRetry().props.onClick(); ui.render();
+    assert.equal(ui.requests[1].options.method, "GET");
+    await ui.respond(1, { ok: true, task: null });
+    assert.equal(ui.primary().props.disabled, false);
+    ui.unmount();
+  }
+});
+
 await check("initial HTTP failure and invalid responses keep start locked and offer query retry", async () => {
   const ui = harness(5);
   await ui.respond(0, { ok: false, code: "NOT_FOUND", message: "Article missing" }, 404);

@@ -256,7 +256,8 @@ try {
       this.body = text ?? "";
     },
   };
-  const readHandler = readRoute.handler(readRequest, readResponse);
+  const ownerPeer = { principal: { kind: "owner" } };
+  const readHandler = readRoute.handler(readRequest, readResponse, ownerPeer);
   readRequest.emit("data", Buffer.from(JSON.stringify({ id: 1, read: true })));
   readRequest.emit("end");
   await readHandler;
@@ -314,7 +315,7 @@ try {
       this.body = text ?? "";
     },
   };
-  const unreadHandler = readRoute.handler(unreadRequest, unreadResponse);
+  const unreadHandler = readRoute.handler(unreadRequest, unreadResponse, ownerPeer);
   unreadRequest.emit("data", Buffer.from(JSON.stringify({ id: 1, read: false })));
   unreadRequest.emit("end");
   await unreadHandler;
@@ -334,7 +335,7 @@ try {
       writeHead(status) { this.status = status; },
       end(text) { this.body = text ?? ""; },
     };
-    const pending = settingsRoute.handler(request, response);
+    const pending = settingsRoute.handler(request, response, ownerPeer);
     if (body !== undefined) request.emit("data", Buffer.from(JSON.stringify(body)));
     request.emit("end");
     await pending;

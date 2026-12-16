@@ -869,20 +869,30 @@ export function apply(ctx, rawConfig) {
 
   /** Register the panel's read and action routes. */
   function registerRoutes() {
-    const subscriptionsHandler = async (request, response) => {
+    // DSH now authenticates before dispatch. Only older hosts omit the peer.
+    function requireOwner(request, response, peer) {
+      let status;
+      try {
+        const admission = peer === undefined ? ctx.get("connection")?.admit?.(request) : { peer };
+        if (!admission?.rejection && admission?.peer?.principal?.kind === "owner") return true;
+        status = admission?.rejection ?? (admission ? 403 : 503);
+      } catch {
+        status = 503;
+      }
+      const unavailable = status !== 401 && status !== 403;
+      writeJson(response, unavailable ? 503 : status, {
+        ok: false,
+        code: unavailable ? "connection-unavailable" : status === 401 ? "unauthorized" : "forbidden",
+        message: unavailable ? "应用认证服务暂不可用，请重新连接。" : status === 401 ? "请重新登录应用。" : "仅应用所有者可以执行此操作。",
+      }, request.method === "HEAD");
+      return false;
+    }
+    const subscriptionsHandler = async (request, response, peer) => {
       const method = request.method ?? "GET";
       if (!["GET", "POST"].includes(method)) {
         writeJson(response, 405, { ok: false, code: "method-not-allowed" }); return;
       }
-      const connection = ctx.get("connection");
-      if (typeof connection?.admit !== "function") {
-        writeJson(response, 503, { ok: false, code: "connection-unavailable", message: "应用认证服务暂不可用。" }); return;
-      }
-      const admission = connection.admit(request);
-      if (admission.rejection || admission.peer?.principal?.kind !== "owner") {
-        const status = admission.rejection ?? 403;
-        writeJson(response, status, { ok: false, code: status === 401 ? "unauthorized" : "forbidden", message: "请从已登录的应用页面操作。" }); return;
-      }
+      if (!requireOwner(request, response, peer)) return;
       if (method === "POST" && String(request.headers?.["content-type"] ?? "").split(";", 1)[0].trim().toLowerCase() !== "application/json") {
         writeJson(response, 415, { ok: false, code: "invalid-content-type", message: "请以 JSON 提交订阅。" }); return;
       }
@@ -1089,11 +1099,12 @@ export function apply(ctx, rawConfig) {
       }
     };
 
-    const readHandler = async (request, response) => {
+    const readHandler = async (request, response, peer) => {
       if ((request.method ?? "GET") !== "POST") {
         writeJson(response, 405, { ok: false, code: "method-not-allowed" });
         return;
       }
+      if (!requireOwner(request, response, peer)) return;
       const body = await readJsonBody(request);
       const id = Number(body?.id);
       const read = body?.read;
@@ -1122,21 +1133,12 @@ export function apply(ctx, rawConfig) {
       writeJson(response, 200, { ok: true, id, read });
     };
 
-    const readAllHandler = async (request, response) => {
+    const readAllHandler = async (request, response, peer) => {
       if ((request.method ?? "GET") !== "POST") {
         writeJson(response, 405, { ok: false, code: "method-not-allowed" });
         return;
       }
-      const connection = ctx.get("connection");
-      if (typeof connection?.admit !== "function") {
-        writeJson(response, 503, { ok: false, code: "connection-unavailable", message: "应用认证服务暂不可用，请重新连接。" });
-        return;
-      }
-      const admission = connection.admit(request);
-      if (admission.rejection || admission.peer?.principal?.kind !== "owner") {
-        writeJson(response, admission.rejection ?? 403, { ok: false, code: "unauthorized", message: "请从已登录的应用页面操作。" });
-        return;
-      }
+      if (!requireOwner(request, response, peer)) return;
       if (String(request.headers?.["content-type"] ?? "").split(";", 1)[0].trim().toLowerCase() !== "application/json") {
         writeJson(response, 415, { ok: false, code: "invalid-content-type", message: "请以 JSON 提交当前列表筛选条件。" });
         return;
@@ -1161,11 +1163,12 @@ export function apply(ctx, rawConfig) {
       }
     };
 
-    const syncHandler = async (request, response) => {
+    const syncHandler = async (request, response, peer) => {
       if ((request.method ?? "GET") !== "POST") {
         writeJson(response, 405, { ok: false, code: "method-not-allowed" });
         return;
       }
+      if (!requireOwner(request, response, peer)) return;
       const body = await readJsonBody(request);
       const limit = Number.isInteger(body?.limit) && body.limit > 0 ? body.limit : 0;
       const outcome = startJob("sync", (job) => syncWork(job, { limit }));
@@ -1181,26 +1184,14 @@ export function apply(ctx, rawConfig) {
       writeJson(response, 200, { ok: true, started: true, running: snapshotRunning() });
     };
 
-    // Creating a draft starts a tool-enabled Agent. Use the Host's normal
-    // owner admission rather than the legacy unauthenticated read routes.
-    const createPublicationHandler = (manager) => async (request, response) => {
+    const createPublicationHandler = (manager) => async (request, response, peer) => {
       const method = request.method ?? "GET";
       const headOnly = method === "HEAD";
       if (!["GET", "HEAD", "POST"].includes(method)) {
         writeJson(response, 405, { ok: false, code: "method-not-allowed" });
         return;
       }
-      const connection = ctx.get("connection");
-      if (typeof connection?.admit !== "function") {
-        writeJson(response, 503, { ok: false, code: "connection-unavailable", message: "应用认证服务暂不可用，请重新连接。" }, headOnly);
-        return;
-      }
-      const admission = connection.admit(request);
-      if (admission.rejection || admission.peer?.principal?.kind !== "owner") {
-        const status = admission.rejection ?? 403;
-        writeJson(response, status, { ok: false, code: status === 401 ? "unauthorized" : "forbidden", message: "请从已登录的应用页面操作。" }, headOnly);
-        return;
-      }
+      if (!requireOwner(request, response, peer)) return;
       let id;
       if (method === "POST") {
         if (String(request.headers?.["content-type"] ?? "").split(";", 1)[0].trim().toLowerCase() !== "application/json") {
@@ -1238,24 +1229,14 @@ export function apply(ctx, rawConfig) {
     const publicationHandler = createPublicationHandler(publications);
     const shareHandler = createPublicationHandler(shares);
 
-    const scheduleHandler = async (request, response) => {
+    const scheduleHandler = async (request, response, peer) => {
       const method = request.method ?? "GET";
       const headOnly = method === "HEAD";
       if (!["GET", "HEAD", "POST"].includes(method)) {
         writeJson(response, 405, { ok: false, code: "method-not-allowed" });
         return;
       }
-      const connection = ctx.get("connection");
-      if (typeof connection?.admit !== "function") {
-        writeJson(response, 503, { ok: false, code: "connection-unavailable", message: "应用认证服务暂不可用，请重新连接。" }, headOnly);
-        return;
-      }
-      const admission = connection.admit(request);
-      if (admission.rejection || admission.peer?.principal?.kind !== "owner") {
-        const status = admission.rejection ?? 403;
-        writeJson(response, status, { ok: false, code: status === 401 ? "unauthorized" : "forbidden", message: "请从已登录的应用页面操作。" }, headOnly);
-        return;
-      }
+      if (!requireOwner(request, response, peer)) return;
       let interval;
       if (method === "POST") {
         if (String(request.headers?.["content-type"] ?? "").split(";", 1)[0].trim().toLowerCase() !== "application/json") {
@@ -1284,9 +1265,10 @@ export function apply(ctx, rawConfig) {
       }
     };
 
-    const settingsHandler = async (request, response) => {
+    const settingsHandler = async (request, response, peer) => {
       const method = request.method ?? "GET";
       const headOnly = method === "HEAD";
+      if (!requireOwner(request, response, peer)) return;
       if (method === "GET" || headOnly) {
         try {
           const catalog = await modelCatalog();
@@ -1399,21 +1381,13 @@ export function apply(ctx, rawConfig) {
       writeJson(response, 200, { ok: true, saved: { provider, model }, effective: resolveRoute() });
     };
 
-    const analysisSettingsHandler = async (request, response) => {
+    const analysisSettingsHandler = async (request, response, peer) => {
       const method = request.method ?? "GET";
       const headOnly = method === "HEAD";
       if (!["GET", "HEAD", "POST"].includes(method)) {
         writeJson(response, 405, { ok: false, code: "method-not-allowed" }); return;
       }
-      const connection = ctx.get("connection");
-      if (typeof connection?.admit !== "function") {
-        writeJson(response, 503, { ok: false, code: "connection-unavailable", message: "应用认证服务暂不可用。" }, headOnly); return;
-      }
-      const admission = connection.admit(request);
-      if (admission.rejection || admission.peer?.principal?.kind !== "owner") {
-        const status = admission.rejection ?? 403;
-        writeJson(response, status, { ok: false, code: status === 401 ? "unauthorized" : "forbidden", message: "请从已登录的应用页面操作。" }, headOnly); return;
-      }
+      if (!requireOwner(request, response, peer)) return;
       if (state.db === null || state.disposed) {
         writeJson(response, 503, { ok: false, code: "storage-unavailable", message: "数据库暂不可用。" }, headOnly); return;
       }

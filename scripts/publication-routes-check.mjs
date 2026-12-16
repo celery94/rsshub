@@ -29,7 +29,10 @@ const ctx = {
   tools: { register() { return () => {}; } },
   webServer: { register(route) { routes.set(route.path, route); return () => routes.delete(route.path); } },
   get(name) {
-    if (name === "connection") return { admit: () => admission };
+    if (name === "connection") return { admit() {
+      if (admission instanceof Error) throw admission;
+      return admission;
+    } };
     if (["sessionController", "agents", "llm", "workspaceRegistry"].includes(name)) agentLookups += 1;
     return undefined;
   },
@@ -40,7 +43,7 @@ const ctx = {
     return dispose;
   },
 };
-async function request({ method = "GET", query = `?id=${articleId}`, body, type = "application/json" } = {}) {
+async function request({ method = "GET", query = `?id=${articleId}`, body, type = "application/json", peer } = {}) {
   const incoming = new EventEmitter();
   Object.assign(incoming, { method, url: `/plugin/rss-brief/${endpoint}${query}`, headers: { "content-type": type } });
   const outgoing = {
@@ -48,7 +51,7 @@ async function request({ method = "GET", query = `?id=${articleId}`, body, type 
     writeHead(status, headers) { this.status = status; this.headers = headers; },
     end(text) { this.text = text ?? ""; },
   };
-  const pending = routes.get(`/plugin/rss-brief/${endpoint}`).handler(incoming, outgoing);
+  const pending = routes.get(`/plugin/rss-brief/${endpoint}`).handler(incoming, outgoing, peer);
   if (method === "POST") queueMicrotask(() => {
     if (body !== undefined) incoming.emit("data", Buffer.from(typeof body === "string" ? body : JSON.stringify(body)));
     incoming.emit("end");
@@ -60,7 +63,26 @@ async function request({ method = "GET", query = `?id=${articleId}`, body, type 
 async function check(name, run) { await run(); console.log(`ok ${++checks} - ${name}`); }
 try {
   apply(ctx, { opmlPath, dataDir, articleWorkspace: root });
+  const owner = { principal: { kind: "owner" } };
+  const guest = { principal: { kind: "guest" } };
+  for (endpoint of ["subscriptions", "read", "read-all", "sync", "schedule", "analysis-settings", "settings", "publication", "share"]) {
+    await check(`${endpoint}: a guest cannot fall back to owner credentials`, async () => {
+      assert.equal((await request({ method: "POST", peer: guest, body: {} })).status, 403);
+    });
+  }
   for (endpoint of ["publication", "share"]) {
+  await check(`${endpoint}: DSH peer is authoritative even if legacy admission throws`, async () => {
+    admission = new Error("private authentication details");
+    assert.deepEqual((await request({ peer: owner })).body, { ok: true, task: null });
+    assert.equal((await request({ peer: guest })).status, 403);
+    assert.equal((await request({ peer: owner, method: "POST", body: {} })).status, 400);
+    const unavailable = await request();
+    assert.equal(unavailable.status, 503);
+    assert.equal(unavailable.body.code, "connection-unavailable");
+    assert.doesNotMatch(unavailable.text, /private authentication/);
+    assert.equal(agentLookups, 0);
+    admission = { peer: owner };
+  });
   await check(`${endpoint}: only supported methods are admitted`, async () => {
     assert.equal((await request({ method: "DELETE" })).status, 405);
   });

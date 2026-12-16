@@ -74,7 +74,14 @@ await check("changing visible filters cancels the reader and ignores late articl
   }
 });
 await check("both column widths persist across page mounts and invalid storage falls back or clamps", async () => {
-  const key = "dsh-rss-brief:columns:v1", storage = new Map();
+  const key = "dsh-rss-brief:columns:v2", legacy = "dsh-rss-brief:columns:v1";
+  for (const [oldList, expected] of [[44, 32], [53, 53]]) {
+    const saved = new Map([[legacy, JSON.stringify({ navigation: 252, list: oldList })]]);
+    const migrated = harness("RssBriefPage", {}, saved);
+    assert.deepEqual(JSON.parse(saved.get(key)), { navigation: 252, list: expected });
+    migrated.unmount();
+  }
+  const storage = new Map();
   let ui = harness("RssBriefPage", {}, storage);
   const divider = (name) => ui.nodes().find((entry) => entry.type?.name === "ColumnDivider" && entry.props.label === ui.tr(name));
   divider("layout.navigationWidth").props.onChange(264); ui.render();
@@ -84,7 +91,7 @@ await check("both column widths persist across page mounts and invalid storage f
   assert.equal(node(ui, "rsb-root").props.style["--rsb-rail-width"], "264px");
   assert.equal(node(ui, "rsb-root").props.style["--rsb-list-width"], "53%"); ui.unmount();
   storage.set(key, "broken JSON"); ui = harness("RssBriefPage", {}, storage);
-  assert.deepEqual(JSON.parse(storage.get(key)), { navigation: 208, list: 44 }); ui.unmount();
+  assert.deepEqual(JSON.parse(storage.get(key)), { navigation: 208, list: 32 }); ui.unmount();
   storage.set(key, JSON.stringify({ navigation: -10, list: 99 })); ui = harness("RssBriefPage", {}, storage);
   assert.deepEqual(JSON.parse(storage.get(key)), { navigation: 132, list: 70 }); ui.unmount();
 });

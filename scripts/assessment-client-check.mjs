@@ -14,7 +14,8 @@ const settings = (extra = {}) => ({ ok: true, pinned: null, saved: null, effecti
 
 function harness(component = "RssBriefPage", supplied = {}) {
   const slots = [], effects = [], requests = [], busy = [];
-  let cursor = 0, dirty = true, tree, plugin, mounted = true;
+  const timers = new Map();
+  let cursor = 0, dirty = true, tree, plugin, mounted = true, nextTimer = 0;
   const h = (type, attributes, ...children) => ({ type, props: { ...attributes, children: children.flat(Infinity) } });
   const effect = (callback, deps) => {
     const index = cursor++, old = slots[index];
@@ -32,7 +33,8 @@ function harness(component = "RssBriefPage", supplied = {}) {
   const context = { URL, AbortController, console, document: { baseURI: "https://offline.test/", activeElement: null },
     window: { __ModuleLoader__: { load(module) { plugin = module.factory(() => React); } }, localStorage: { getItem: () => null, setItem() {} }, addEventListener() {}, removeEventListener() {}, requestAnimationFrame(callback) { callback(); } },
     fetch(url, options) { return new Promise((resolve, reject) => requests.push({ url, options, resolve, reject })); },
-    setTimeout() { return 1; }, clearTimeout() {},
+    setTimeout(callback, delay) { timers.set(++nextTimer, { callback, delay }); return nextTimer; },
+    clearTimeout(id) { timers.delete(id); },
   };
   runInNewContext(exported, context);
   const tr = (key, args = {}) => {
@@ -51,8 +53,15 @@ function harness(component = "RssBriefPage", supplied = {}) {
   const click = (label) => { button(label).props.onClick(); render(); };
   const submit = () => { const form = nodes().find((node) => node.type === "form"); form.props.onSubmit({ preventDefault() {} }); render(); };
   const respond = async (index, body, status = 200) => { assert.ok(requests[index], `request ${index}`); requests[index].resolve({ ok: status < 400, status, json: async () => body }); await settle(); };
+  const fireTimer = (delay) => {
+    const entry = [...timers].find(([, timer]) => timer.delay === delay);
+    assert.ok(entry, `timer scheduled after ${delay} ms`);
+    timers.delete(entry[0]);
+    entry[1].callback();
+    render();
+  };
   render();
-  return { plugin, tr, nodes, text, field, change, button, click, submit, render, settle, respond, requests, busy, unmount() { mounted = false; for (const slot of slots) slot?.cleanup?.(); } };
+  return { plugin, tr, nodes, text, field, change, button, click, submit, render, settle, respond, fireTimer, requests, busy, unmount() { mounted = false; for (const slot of slots) slot?.cleanup?.(); } };
 }
 let checks = 0;
 async function check(label, run) { await run(); console.log(`ok ${++checks} - ${label}`); }
@@ -132,6 +141,67 @@ await check("high quality filter composes search/category/unread, survives pages
   await ui.respond(5, { ok: true, changed: 4, ids: [5, 4, 3, 2] });
   assert.equal(new URL(ui.requests[6].url).searchParams.get("quality"), "high", "bulk completion refresh retains quality filter");
   await ui.respond(6, latest([])); ui.click("只看高质量"); assert.equal(new URL(ui.requests[7].url).searchParams.has("quality"), false);
+  ui.unmount();
+});
+
+await check("sync refreshes the loaded range and keeps the next page on the fresh snapshot", async () => {
+  const ui = harness();
+  const ids = Array.from({ length: 200 }, (_, index) => 200 - index);
+  const response = (entries, snapshot, nextOffset, running = null) => ({
+    ...latest(entries, snapshot), running, pagination: { snapshot, nextOffset, hasMore: true, total: 250 },
+  });
+  const params = (index) => new URL(ui.requests[index].url).searchParams;
+  await ui.respond(0, response(ids.slice(0, 100), 200, 100));
+  ui.click("加载更多");
+  assert.equal(params(1).get("snapshot"), "200");
+  await ui.respond(1, response(ids.slice(100), 200, 200));
+  ui.click("立即抓取");
+  const running = { kind: "sync", phase: "feeds", done: 0, total: 5 };
+  await ui.respond(2, { ok: true, started: true, running });
+  ui.fireTimer(0);
+  assert.equal(params(3).get("limit"), "200", "sync retains the loaded depth");
+  assert.equal(params(3).has("snapshot"), false, "sync checks the latest snapshot from the first page");
+  await ui.respond(3, response(ids, 200, 200, running));
+  ui.fireTimer(3000);
+  await ui.respond(4, response([201, ...ids.slice(0, 199)], 201, 200));
+  const rows = ui.nodes().filter((node) => node.type?.name === "ArticleRow");
+  assert.deepEqual(rows.map((node) => node.props.article.id), [201, ...ids.slice(0, 199)]);
+  ui.click("加载更多");
+  assert.equal(params(5).get("snapshot"), "201");
+  assert.equal(params(5).get("offset"), "200");
+  ui.unmount();
+});
+
+await check("background sync refreshes a visible split list without moving its anchor or replacing the reader", async () => {
+  const ui = harness();
+  const rows = () => ui.nodes().filter((node) => node.type === ui.plugin.ArticleRow);
+  const reader = () => ui.nodes().find((node) => node.type === ui.plugin.ReaderView).props;
+  await ui.respond(0, latest());
+  let anchorTop = 0;
+  const row = { getAttribute: () => "4", getBoundingClientRect: () => ({ top: anchorTop, bottom: anchorTop + 30 }) };
+  const body = { clientHeight: 500, scrollTop: 0, getBoundingClientRect: () => ({ top: 0, bottom: 500 }), querySelectorAll: () => [row] };
+  ui.nodes().find((node) => node.props.className === "rsb-body").props.ref(body);
+  body.scrollTop = 100;
+  rows()[0].props.onOpen(5);
+  await ui.respond(1, { ok: true, article: { ...article(5), contentText: "Full body", needsExtraction: false } });
+  await ui.respond(2, { ok: true });
+  const original = reader().reader;
+  ui.fireTimer(60000);
+  await ui.respond(3, { ...latest([4]), running: { kind: "sync", phase: "feeds", done: 0, total: 3 } });
+  ui.fireTimer(3000);
+  // Simulate an inserted row shifting the anchor between capture and layout restoration.
+  let measurements = 0;
+  row.getBoundingClientRect = () => ({ top: measurements++ === 0 ? 0 : 30, bottom: 60 });
+  await ui.respond(4, latest([6, 4]));
+  assert.deepEqual(rows().map((node) => node.props.article.id), [6, 5, 4]);
+  assert.equal(reader().reader, original);
+  assert.deepEqual(plain(reader().articles.map((entry) => entry.id)), [5, 4, 6]);
+  assert.equal(body.scrollTop, 130);
+  body.clientHeight = 0;
+  ui.fireTimer(60000);
+  assert.equal(ui.requests.length, 5, "hidden mobile list defers its poll");
+  reader().onBack(); ui.render(); ui.fireTimer(0);
+  assert.equal(new URL(ui.requests[5].url).searchParams.get("offset"), "0");
   ui.unmount();
 });
 
