@@ -15,7 +15,10 @@ import mimetypes
 import os
 import re
 import sys
+import time
 from contextlib import ExitStack
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Optional, Sequence
 
@@ -209,6 +212,9 @@ DEFAULT_SIZE = "1024x1024"
 DEFAULT_QUALITY = "medium"
 DEFAULT_OUTPUT_FORMAT = "png"
 DEFAULT_OUTPUT_COMPRESSION = 100
+RATE_LIMIT_MAX_RETRIES = 5
+RATE_LIMIT_DEFAULT_WAIT_SECONDS = 30.0
+RATE_LIMIT_MAX_WAIT_SECONDS = 300.0
 SIZE_PATTERN = re.compile(r"^\d+x\d+$")
 # Azure Images API 只接受 png/jpeg（webp 会返回 400 invalid_value）
 FORMAT_SUFFIXES = {
@@ -251,6 +257,16 @@ def _parse_image_count(value: str) -> int:
         raise argparse.ArgumentTypeError("n must be an integer") from exc
     if not 1 <= parsed <= 10:
         raise argparse.ArgumentTypeError("n must be between 1 and 10")
+    return parsed
+
+
+def _parse_rate_limit_retries(value: str) -> int:
+    try:
+        parsed = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("max rate limit retries must be an integer") from exc
+    if parsed < 0:
+        raise argparse.ArgumentTypeError("max rate limit retries must be 0 or greater")
     return parsed
 
 
@@ -377,6 +393,79 @@ def _format_error_payload(payload: object) -> str:
     return str(payload)
 
 
+def _parse_retry_after_header(value: object) -> Optional[float]:
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    try:
+        return float(text)
+    except ValueError:
+        pass
+    try:
+        retry_at = parsedate_to_datetime(text)
+    except (TypeError, ValueError):
+        return None
+    if retry_at is None:
+        return None
+    if retry_at.tzinfo is None:
+        retry_at = retry_at.replace(tzinfo=timezone.utc)
+    return max(0.0, (retry_at - datetime.now(timezone.utc)).total_seconds())
+
+
+def _rate_limit_wait_seconds(response, attempt: int) -> float:
+    headers = getattr(response, "headers", None) or {}
+    retry_after = _parse_retry_after_header(headers.get("Retry-After"))
+    if retry_after is None:
+        retry_after = _parse_retry_after_header(headers.get("retry-after"))
+    if retry_after is None:
+        try:
+            payload = response.json()
+        except (ValueError, AttributeError):
+            payload = None
+        if payload is not None:
+            message = _format_error_payload(payload)
+        else:
+            message = getattr(response, "text", "") or ""
+        match = re.search(
+            r"retry\s+after\s+(\d+(?:\.\d+)?)\s*(?:seconds?|secs?|s)\b",
+            message,
+            re.IGNORECASE,
+        )
+        if match:
+            retry_after = float(match.group(1))
+    if retry_after is None:
+        retry_after = RATE_LIMIT_DEFAULT_WAIT_SECONDS * (2 ** attempt)
+    return max(1.0, min(RATE_LIMIT_MAX_WAIT_SECONDS, retry_after))
+
+
+def _post_with_rate_limit_retry(
+    post,
+    url: str,
+    *,
+    headers: dict[str, str],
+    timeout: int,
+    max_rate_limit_retries: int,
+    sleep=time.sleep,
+    before_attempt=None,
+    **request_kwargs,
+):
+    for attempt in range(max_rate_limit_retries + 1):
+        if before_attempt is not None:
+            before_attempt()
+        response = post(url, headers=headers, timeout=timeout, **request_kwargs)
+        if response.status_code != 429 or attempt >= max_rate_limit_retries:
+            return response
+        wait_seconds = _rate_limit_wait_seconds(response, attempt)
+        print(
+            f"⏳ Azure rate limit (429): waiting {wait_seconds:g}s, "
+            f"then retry {attempt + 1}/{max_rate_limit_retries}"
+        )
+        sleep(wait_seconds)
+    raise AssertionError("rate-limit retry loop exited unexpectedly")
+
+
 def _decode_response(response) -> dict[str, object]:
     if response.status_code != 200:
         try:
@@ -489,6 +578,7 @@ def generate_image(
     output_compression: int = DEFAULT_OUTPUT_COMPRESSION,
     n: int = 1,
     background: Optional[str] = None,
+    max_rate_limit_retries: int = RATE_LIMIT_MAX_RETRIES,
     post_process: bool = True,
 ) -> str:
     """Call the Azure OpenAI Images generations endpoint and save the first image."""
@@ -518,15 +608,17 @@ def generate_image(
     if background:
         print(f"🧱 Background: {background}")
 
-    response = requests.post(
+    response = _post_with_rate_limit_retry(
+        requests.post,
         url,
         headers=_build_headers(
             api_key,
             auth_style=auth_style,
             content_type="application/json",
         ),
-        json=payload,
         timeout=120,
+        max_rate_limit_retries=max_rate_limit_retries,
+        json=payload,
     )
     result = _decode_response(response)
     return _save_result_image(
@@ -553,6 +645,7 @@ def edit_image(
     output_compression: int = DEFAULT_OUTPUT_COMPRESSION,
     n: int = 1,
     background: Optional[str] = None,
+    max_rate_limit_retries: int = RATE_LIMIT_MAX_RETRIES,
     post_process: bool = True,
 ) -> str:
     """Call the Azure OpenAI Images edits endpoint and save the first image."""
@@ -587,22 +680,32 @@ def edit_image(
 
     with ExitStack() as stack:
         files = []
+        handles = []
         for image_path_str in input_images:
             image_path = Path(image_path_str)
             image_handle = stack.enter_context(open(image_path, "rb"))
+            handles.append(image_handle)
             files.append(("image", (image_path.name, image_handle, _guess_mime_type(image_path))))
 
         if mask_path:
             mask = Path(mask_path)
             mask_handle = stack.enter_context(open(mask, "rb"))
+            handles.append(mask_handle)
             files.append(("mask", (mask.name, mask_handle, _guess_mime_type(mask))))
 
-        response = requests.post(
+        def rewind_files():
+            for handle in handles:
+                handle.seek(0)
+
+        response = _post_with_rate_limit_retry(
+            requests.post,
             url,
             headers=_build_headers(api_key, auth_style=auth_style),
+            timeout=120,
+            max_rate_limit_retries=max_rate_limit_retries,
+            before_attempt=rewind_files,
             data=data,
             files=files,
-            timeout=120,
         )
 
     result = _decode_response(response)
@@ -709,6 +812,15 @@ Examples:
         help="Number of images to request from Azure OpenAI. The script saves the first image only.",
     )
     parser.add_argument(
+        "--max-rate-limit-retries",
+        type=_parse_rate_limit_retries,
+        default=RATE_LIMIT_MAX_RETRIES,
+        help=(
+            "How many times to wait and retry the same request after HTTP 429 "
+            "rate limiting. 0 disables waiting."
+        ),
+    )
+    parser.add_argument(
         "--deployment",
         "-d",
         default=DEFAULT_DEPLOYMENT,
@@ -737,6 +849,7 @@ Examples:
         "output_compression": args.compression,
         "n": args.n,
         "background": args.background,
+        "max_rate_limit_retries": args.max_rate_limit_retries,
         "post_process": not args.skip_post_process,
     }
 

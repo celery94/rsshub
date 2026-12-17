@@ -96,6 +96,7 @@ python azure_generate_image.py <prompt> [options]
 | `--background` | none | Optional background mode: `auto`, `opaque`, `transparent` |
 | `--skip-post-process` | off | Keep the raw API output instead of resizing/compressing it |
 | `--n` | `1` | Number of images to request. The script currently saves the first image only |
+| `--max-rate-limit-retries` | `5` | 遇到 HTTP 429 时等待并重试同一请求的次数；`0` 关闭等待重试 |
 | `--deployment`, `-d` | `gpt-image-2.6-flare` | Azure deployment name |
 | `--api-version` | `preview` | Azure API version when constructing a deployment URL |
 | `--endpoint` | from env | Override the configured endpoint |
@@ -143,6 +144,7 @@ Use `--skip-post-process` when the user wants:
 - `gpt-image-2.6-flare` is the fast general-purpose default. Keep `--deployment` configurable because Azure deployment names are resource-specific.
 - Repeating `--input-image` sends multiple image parts to Azure's edits endpoint for reference-image workflows.
 - If a mask is supplied with multiple input images, treat the **first** input image as the masked base image.
+- 图片生成频率可能受限（当前部署为每分钟 2 张）。脚本收到 HTTP 429 时，会优先按 `Retry-After` 响应头、其次按错误消息中的 “retry after N seconds” 等待，再重试同一请求；默认最多重试 5 次，单次等待最长 300 秒，`--max-rate-limit-retries` 可调整次数。限流响应不包含生成的图片，重试同一请求不视为新增一次生成。
 
 ## Prompt Guidelines
 
@@ -156,6 +158,7 @@ Use `--skip-post-process` when the user wants:
 - **Missing credentials**: Script prints clear instructions for the supported endpoint/key pairs.
 - **Missing input files**: CLI validation fails before any network call.
 - **API errors**: HTTP status code and response body are surfaced clearly.
+- **Rate limiting (HTTP 429)**: the script waits and retries the same request automatically; multi-image runs may therefore take longer than the generation calls alone. When retries are exhausted, the normal API error is shown and the command exits non-zero. Other errors and timeouts are not retried.
 - **Missing Pillow**: Warning printed; post-processing skipped and the raw API output is kept.
 - **Windows emoji encoding**: If the script crashes with `UnicodeEncodeError` on emoji characters (common on Windows terminals using cp1252), set `PYTHONIOENCODING=utf-8` before running, or upgrade to a script version that auto-reconfigures stdout to UTF-8.
 
